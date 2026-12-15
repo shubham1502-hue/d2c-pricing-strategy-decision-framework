@@ -1,146 +1,83 @@
-import pandas as pd
+"""Compare finite-horizon subscription pricing economics using synthetic cohorts."""
+from __future__ import annotations
+
+import argparse
+import math
 from pathlib import Path
 
-# ----------------------------
-# LOAD DATA
-# ----------------------------
+import pandas as pd
+
 ROOT = Path(__file__).resolve().parents[1]
-df = pd.read_csv(ROOT / "data" / "subscription_data.csv")
-
-print("\n Data Loaded")
-print(df.head())
+DATA = ROOT / "data/subscription_data.csv"
+REQUIRED = {"user_id", "month", "price", "converted", "churned", "retained"}
 
 
-# ----------------------------
-# BASIC SANITY CHECKS
-# ----------------------------
-print("\n Dataset Shape:", df.shape)
-print("\n Unique Users:", df["user_id"].nunique())
+def analyze(df, contribution_margin=.70, prospect_cost=30.0):
+    if not math.isfinite(contribution_margin) or not 0 <= contribution_margin <= 1:
+        raise ValueError("Contribution margin must be in [0, 1].")
+    if not math.isfinite(prospect_cost) or prospect_cost < 0:
+        raise ValueError("Prospect cost must be finite and nonnegative.")
+    if not REQUIRED.issubset(df.columns) or df.empty:
+        raise ValueError("Missing columns or empty cohort.")
+    df = df.copy()
+    if df["user_id"].isna().any() or df.duplicated(["user_id", "month"]).any():
+        raise ValueError("Expected unique user-month grain.")
+    for name in ("month", "price", "converted", "churned", "retained"):
+        df[name] = pd.to_numeric(df[name], errors="coerce")
+        if not df[name].map(math.isfinite).all():
+            raise ValueError("Non-finite numeric field.")
+    if (df["price"] <= 0).any() or not df[["converted", "churned", "retained"]].isin([0, 1]).all().all():
+        raise ValueError("Invalid prices or flags.")
+    for _, g in df.sort_values("month").groupby("user_id"):
+        if g["month"].tolist() != list(range(1, 13)) or g["price"].nunique() != 1:
+            raise ValueError("Each user needs twelve months at one assigned price.")
+        active = g["retained"].tolist()
+        converted = g["converted"].tolist()
+        churned = g["churned"].tolist()
+        if any(converted[1:]) or active[0] != converted[0] or any(
+            active[i+1] != active[i] * (1-churned[i]) for i in range(11)
+        ) or any(c > a for c, a in zip(churned, active)):
+            raise ValueError("Inconsistent conversion, retention or churn history.")
+    records = []
+    curves = []
+    for price, g in df.groupby("price"):
+        prospects = g["user_id"].nunique()
+        buyers = int(g["converted"].sum())
+        monthly = g.groupby("month")["retained"].sum()
+        revenue = float(monthly.sum() * price)
+        contribution = revenue * contribution_margin
+        cac = prospects * prospect_cost / buyers if buyers else None
+        per_buyer = revenue / buyers if buyers else None
+        contribution_per_buyer = contribution / buyers if buyers else None
+        payback = next((int(m) for m, value in (monthly.cumsum() * price * contribution_margin).items()
+                        if value >= prospects * prospect_cost), None) if buyers else None
+        records.append({
+            "price_inr": int(price), "prospects": prospects, "buyers": buyers,
+            "conversion_rate": buyers / prospects, "paid_user_months": int(monthly.sum()),
+            "revenue_12m_inr": revenue, "revenue_per_prospect_inr": revenue / prospects,
+            "revenue_per_buyer_12m_inr": per_buyer,
+            "contribution_per_buyer_12m_inr": contribution_per_buyer,
+            "modeled_cac_inr": cac, "contribution_payback_month": payback,
+            "net_contribution_per_1000_prospects_inr": 1000 * (contribution / prospects - prospect_cost),
+            "break_even_prospect_cost_inr": contribution / prospects,
+        })
+        for m, count in monthly.items():
+            curves.append({"price_inr": int(price), "month": int(m),
+                           "paid_cohort_retention": count / buyers if buyers else None})
+    return pd.DataFrame(records), pd.DataFrame(curves)
 
 
-# ----------------------------
-# 1. CONVERSION RATE (Month 1 only)
-# ----------------------------
-conversion = (
-    df[df["month"] == 1]
-    .groupby("price")["converted"]
-    .mean()
-)
-
-print("\n Conversion Rate by Price:")
-print(conversion)
-
-
-# ----------------------------
-# 2. RETENTION ANALYSIS
-# ----------------------------
-retention = (
-    df.groupby(["price", "month"])["retained"]
-    .mean()
-    .reset_index()
-)
-
-print("\n Retention by Price & Month:")
-print(retention)
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--input", type=Path, default=DATA)
+    p.add_argument("--margin", type=float, default=.70)
+    p.add_argument("--prospect-cost", type=float, default=30.0)
+    p.add_argument("--output", type=Path, default=ROOT / "pricing_strategy_summary.csv")
+    args = p.parse_args()
+    summary, _ = analyze(pd.read_csv(args.input), args.margin, args.prospect_cost)
+    summary.to_csv(args.output, index=False, float_format="%.6f")
+    print(summary.to_string(index=False))
 
 
-# ----------------------------
-# 3. ACTIVE USERS (IMPORTANT FOR INTUITION)
-# ----------------------------
-active_users = (
-    df.groupby(["price", "month"])["retained"]
-    .sum()
-    .reset_index()
-)
-
-print("\n Active Users by Price & Month:")
-print(active_users)
-
-
-# ----------------------------
-# 4. REVENUE CALCULATION
-# ----------------------------
-df["revenue"] = df["retained"] * df["price"]
-
-revenue = df.groupby("price")["revenue"].sum()
-
-print("\n Total Revenue by Price:")
-print(revenue)
-
-
-# ----------------------------
-# 5. LTV CALCULATION
-# ----------------------------
-users = df.groupby("price")["user_id"].nunique()
-
-ltv = revenue / users
-
-print("\n LTV by Price:")
-print(ltv)
-
-
-# ----------------------------
-# 6. AVERAGE LIFETIME (IN MONTHS)
-# ----------------------------
-lifetime = (
-    df.groupby(["price", "user_id"])["retained"]
-    .sum()
-    .groupby("price")
-    .mean()
-)
-
-print("\n⏳ Average Lifetime (Months):")
-print(lifetime)
-
-
-# ----------------------------
-# 7. ARPU (AVG REVENUE PER USER PER MONTH)
-# ----------------------------
-monthly_revenue = (
-    df.groupby(["price", "month"])["revenue"]
-    .sum()
-    .groupby("price")
-    .mean()
-)
-
-monthly_active_users = (
-    df.groupby(["price", "month"])["retained"]
-    .sum()
-    .groupby("price")
-    .mean()
-)
-
-arpu = monthly_revenue / monthly_active_users
-
-print("\n ARPU (Monthly):")
-print(arpu)
-
-
-# ----------------------------
-# 8. CAC PAYBACK (ASSUMPTION-BASED)
-# ----------------------------
-CAC = 300  # Assumed
-
-payback_period = CAC / arpu
-
-print("\n CAC Payback Period (Months):")
-print(payback_period)
-
-
-# ----------------------------
-# FINAL SUMMARY (THIS IS GOLD)
-# ----------------------------
-summary = pd.DataFrame({
-    "Conversion Rate": conversion,
-    "Total Revenue": revenue,
-    "LTV": ltv,
-    "Avg Lifetime (Months)": lifetime,
-    "ARPU": arpu,
-    "CAC Payback (Months)": payback_period
-})
-
-print("\n FINAL SUMMARY:")
-print(summary)
-
-summary.to_csv(ROOT / "pricing_strategy_summary.csv")
-print("\nSummary exported: pricing_strategy_summary.csv")
+if __name__ == "__main__":
+    main()
