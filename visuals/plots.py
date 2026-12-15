@@ -1,53 +1,33 @@
-import pandas as pd
-import matplotlib.pyplot as plt
+"""Regenerate correctly labeled charts from the cohort model."""
 from pathlib import Path
+import sys
+import pandas as pd
+import matplotlib
+matplotlib.use("Agg")
+import matplotlib.pyplot as plt
 
-# Load data
 ROOT = Path(__file__).resolve().parents[1]
-df = pd.read_csv(ROOT / "data" / "subscription_data.csv")
+sys.path.insert(0, str(ROOT))
+from analysis.unit_economics import analyze, DATA
 
-# ----------------------------
-# 1. RETENTION CURVE
-# ----------------------------
-retention = (
-    df.groupby(["price", "month"])["retained"]
-    .mean()
-    .reset_index()
-)
-
-for price in retention["price"].unique():
-    subset = retention[retention["price"] == price]
-    plt.plot(subset["month"], subset["retained"], label=f"Price {price}")
-
-plt.title("Retention Curve by Pricing")
+s, c = analyze(pd.read_csv(DATA))
+out = ROOT / "outputs"
+out.mkdir(exist_ok=True)
+for price, g in c.groupby("price_inr"):
+    plt.plot(g["month"], g["paid_cohort_retention"], label=f"INR {price}")
+plt.title("Paid-cohort retention")
 plt.xlabel("Month")
-plt.ylabel("Retention Rate")
+plt.ylabel("Share of initial buyers active")
 plt.legend()
-plt.savefig(ROOT / "retention_curve.png")
-plt.clf()
-
-
-# ----------------------------
-# 2. LTV COMPARISON
-# ----------------------------
-df["revenue"] = df["retained"] * df["price"]
-
-ltv = df.groupby("price")["revenue"].sum() / df.groupby("price")["user_id"].nunique()
-
-ltv.plot(kind="bar", title="LTV by Pricing")
-plt.ylabel("LTV")
-plt.savefig(ROOT / "ltv_comparison.png")
-plt.clf()
-
-
-# ----------------------------
-# 3. REVENUE COMPARISON
-# ----------------------------
-revenue = df.groupby("price")["revenue"].sum()
-
-revenue.plot(kind="bar", title="Total Revenue by Pricing")
-plt.ylabel("Revenue")
-plt.savefig(ROOT / "revenue_comparison.png")
-plt.clf()
-
-print("Charts generated: retention_curve.png, ltv_comparison.png, revenue_comparison.png")
+plt.savefig(out / "paid_cohort_retention.png")
+plt.close()
+s.set_index("price_inr")["revenue_per_buyer_12m_inr"].plot.bar(title="12-month revenue per converted buyer")
+plt.ylabel("INR")
+plt.tight_layout()
+plt.savefig(out / "revenue_per_buyer.png")
+plt.close()
+s.set_index("price_inr")["net_contribution_per_1000_prospects_inr"].plot.bar(title="Modeled net contribution per 1,000 prospects")
+plt.ylabel("INR")
+plt.tight_layout()
+plt.savefig(out / "net_contribution.png")
+plt.close()
