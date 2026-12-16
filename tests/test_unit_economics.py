@@ -37,3 +37,19 @@ class PricingTests(unittest.TestCase):
         self.assertTrue(s["modeled_cac_inr"].isna().all())
         self.assertTrue(s["contribution_payback_month"].isna().all())
         self.assertTrue((s["net_contribution_per_1000_prospects_inr"] == -30000).all())
+
+    def test_fractional_prices_keep_distinct_cohorts(self):
+        data = self.data.copy()
+        data["price"] = data["price"].map({699: 699.25, 999: 699.75})
+        summary, curves = analyze(data)
+        self.assertEqual(summary.price_inr.tolist(), [699.25, 699.75])
+        self.assertEqual(curves.groupby("price_inr").size().tolist(), [12, 12])
+        self.assertAlmostEqual(summary.iloc[0].revenue_12m_inr, 699.25 * 141)
+
+    def test_normalized_contribution_and_cost_stress(self):
+        base, _ = analyze(self.data)
+        stress, _ = analyze(self.data, .50, 100)
+        metric = "net_contribution_per_1000_prospects_inr"
+        self.assertAlmostEqual(base.iloc[0][metric], 1000 * (98_559 * .70 / 246 - 30))
+        self.assertAlmostEqual(stress.iloc[1][metric], 1000 * (72_927 * .50 / 254 - 100))
+        self.assertEqual(stress.contribution_payback_month.tolist(), [3, 4])
