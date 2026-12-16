@@ -52,7 +52,7 @@ def analyze(df, contribution_margin=.70, prospect_cost=30.0):
         payback = next((int(m) for m, value in (monthly.cumsum() * price * contribution_margin).items()
                         if value >= prospects * prospect_cost), None) if buyers else None
         records.append({
-            "price_inr": int(price), "prospects": prospects, "buyers": buyers,
+            "price_inr": price, "prospects": prospects, "buyers": buyers,
             "conversion_rate": buyers / prospects, "paid_user_months": int(monthly.sum()),
             "revenue_12m_inr": revenue, "revenue_per_prospect_inr": revenue / prospects,
             "revenue_per_buyer_12m_inr": per_buyer,
@@ -62,7 +62,7 @@ def analyze(df, contribution_margin=.70, prospect_cost=30.0):
             "break_even_prospect_cost_inr": contribution / prospects,
         })
         for m, count in monthly.items():
-            curves.append({"price_inr": int(price), "month": int(m),
+            curves.append({"price_inr": price, "month": int(m),
                            "paid_cohort_retention": count / buyers if buyers else None})
     return pd.DataFrame(records), pd.DataFrame(curves)
 

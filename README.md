@@ -18,6 +18,16 @@ The checked-in [summary](pricing_strategy_summary.csv) reports twelve months of 
 
 The default assumes a 70% variable contribution margin and INR 30 per assigned prospect, identical across both price points. These are illustrative inputs, not measured costs. The data records a billed active month before churn takes effect. No lifetime extrapolation, refunds, fixed costs, taxes, cash timing or acquisition-channel attribution is modeled. Zero buyers or unachieved payback yield missing metrics.
 
+## Why the denominator changes the decision
+
+The INR 999 cohort generates more revenue per buyer (INR 5,209 versus INR 4,107). The INR 699 cohort converts more prospects, so it leads on modeled net contribution per 1,000 prospects (INR 250,452 versus INR 170,980). At 50% margin and INR 100 per prospect, the respective results fall to INR 100,323 and INR 43,557. These are scenarios using the same synthetic cohort.
+
+![Modeled contribution per 1,000 assigned prospects at the default margin and acquisition cost](revenue_comparison.png)
+
+![Twelve-month revenue per converted buyer, excluding nonbuyers](ltv_comparison.png)
+
+![Retention among 24 and 14 initial buyers over twelve billed months](retention_curve.png)
+
 ## Recommendation
 
 The lower price is the better candidate for a controlled test under the supplied assumptions. It is not a recommendation to roll out a discount: conversion and retention advantages were built into the synthetic generator. Test price assignment among eligible prospects, track contribution per assigned prospect, and monitor customer experience and cohort maturity. Require positive incremental contribution after acquisition costs before scaling. The break-even prospect cost indicates the acquisition cost ceiling at each price under the modeled assumptions.
@@ -32,6 +42,6 @@ python -m unittest discover -s tests -v
 python visuals/plots.py
 ```
 
-Use the tracked dataset for the published result. The plotting script generates new charts locally in outputs/. The three root PNGs are historical artifacts from the earlier metric definitions and are not current analytical evidence. Do not compare them to the revised metrics. Keep customer data out of public forks.
+Use the tracked dataset for the published result. The plot command writes current charts to `outputs/`. Run `python visuals/plots.py --refresh` to also update the tracked images. Their filenames are retained for existing links. The legacy `ltv_comparison.png` path now shows 12-month revenue per buyer. The model makes no lifetime projection. Keep customer data out of public forks.
 
 Related work: [D2C marginal acquisition model](https://github.com/shubham1502-hue/dorje-teas-d2c-revenue-growth-os) and [SaaS financial model](https://github.com/shubham1502-hue/edtech-saas-financial-model).
